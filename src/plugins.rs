@@ -624,68 +624,6 @@ impl Client {
         TiktokShopStore::new(self.clone(), store.into())
     }
 
-    /// Scrape Shopee product search.
-    ///
-    /// Searches a Shopee market (Singapore, Indonesia, Malaysia, Thailand, Vietnam, Philippines,
-    /// Taiwan or Brazil - `country`) for `q` and returns one page of results: up to 40 `products`,
-    /// each with `position`, `itemId`, `shopId`, `name`, `url`, `image`, `price`, `originalPrice`
-    /// (when Shopee shows the crossed-out price), `discountPercent`, `isPixPrice`, `currency`,
-    /// `rating` (average stars), `location` (where the seller ships from) and `labels` (promotion
-    /// badges). `sort` orders the results, `min_price` / `max_price` filter them, `shop_id` keeps
-    /// one shop's products (or lists the shop without `q`), and `url` takes a Shopee search or
-    /// category link instead. Shopee shows one page per search, so run several sort orders or price
-    /// ranges for more products. `price` is what Shopee shows a signed-out shopper, which can be a
-    /// promotional or new-customer price (see `labels`). In Brazil a card often shows the Pix price
-    /// (`isPixPrice: true`): `price` is then the Pix price and `discountPercent` is measured
-    /// against the list price, which Shopee does not show on such a card, so `originalPrice` is
-    /// null. Not available: per-variation prices, stock counts, units sold, rating counts and
-    /// reviews (Shopee does not publish them on the pages these endpoints read). One unit per call.
-    ///
-    /// Options are setters on the returned [`ShopeeSearch`].
-    ///
-    /// Calls `POST /marketplace/shopee-search`.
-    pub fn shopee_search(&self) -> ShopeeSearch {
-        ShopeeSearch::new(self.clone())
-    }
-
-    /// Scrape one Shopee product.
-    ///
-    /// One Shopee product as JSON, from a product link (`url`) or `shop_id` + `item_id` +
-    /// `country`: `title`, `price`, `originalPrice`, `originalPriceStatus`, `discountPercent`,
-    /// `currency`, `rating` (average stars), `labels`, `images`, `shopLocation` and `shop` (`name`,
-    /// `username`, `url`, `rating`, `ratingCount`, `followers`, `itemCount`, `responseRatePercent`,
-    /// `isOfficialShop`, `isPreferredPlusSeller`, `location`, `joinedAt`). With `dataLevel: full`
-    /// it also has `availability` (`in_stock`, `sold_out` or `unavailable` for a withdrawn listing)
-    /// and `inStock`, `description`, `brand`, `condition`, `categories` (the path the product
-    /// page's breadcrumb shows, with ids), `browseCategories` (the browse tree, whose ids Shopee's
-    /// category links use), `videos`, `variations` (option names), `models` (`modelId`, `name`,
-    /// `available` - false for a sold-out variation - and `tierIndex`, the model's option in each
-    /// variation), `attributes`, `isOfficialShop`, `isPreOrder`, `estimatedShippingDays` and
-    /// `createdAt`; `dataLevel: meta` means Shopee showed only the product's title and main image
-    /// (some markets), with price, rating and shop still included. A product Shopee says does not
-    /// exist (removed, or never existed) answers 404 with JSON `{"status": "not_found", ...}`; a
-    /// 502 means the call could not get an answer from Shopee and can be retried. `price` is what
-    /// Shopee shows a signed-out shopper, which can be a promotional or new-customer price (see
-    /// `labels`). In Brazil a card often shows the Pix price (`isPixPrice: true`): `price` is then
-    /// the Pix price and `discountPercent` is measured against the list price, which Shopee does
-    /// not show on such a card, so `originalPrice` is null. `originalPriceStatus` says what a null
-    /// `originalPrice` means: `found` (it is set), `no_discount` (Shopee shows no discount, so
-    /// there is no list price), `pix` (a Pix price: Shopee does not show the list price),
-    /// `not_shown` (only the product page gives a discount, usually one some variations have;
-    /// Shopee's listings show the product without one, so there is no crossed-out price to read) or
-    /// `lookup_failed` (Shopee shows a discount, but no listing we read in this call showed the
-    /// crossed-out price; a retry can find it). A list price once found is answered again while the
-    /// product keeps the same price and discount. Not available: per-variation prices, stock
-    /// counts, units sold, rating counts and reviews (Shopee does not publish them on the pages
-    /// these endpoints read). One unit per call.
-    ///
-    /// Options are setters on the returned [`ShopeeProduct`].
-    ///
-    /// Calls `POST /marketplace/shopee-product`.
-    pub fn shopee_product(&self) -> ShopeeProduct {
-        ShopeeProduct::new(self.clone())
-    }
-
     /// Scrape Taobao / Tmall keyword or category listings.
     ///
     /// Returns the products Taobao lists for a keyword `q` (or a `category`) as JSON: `products`
@@ -4339,16 +4277,6 @@ mod blocking_methods {
             TiktokShopStore::new(self.clone(), store.into())
         }
 
-        /// Scrape Shopee product search. See [`crate::Client::shopee_search`].
-        pub fn shopee_search(&self) -> ShopeeSearch<Client> {
-            ShopeeSearch::new(self.clone())
-        }
-
-        /// Scrape one Shopee product. See [`crate::Client::shopee_product`].
-        pub fn shopee_product(&self) -> ShopeeProduct<Client> {
-            ShopeeProduct::new(self.clone())
-        }
-
         /// Scrape Taobao / Tmall keyword or category listings. See [`crate::Client::taobao_search`].
         pub fn taobao_search(&self) -> TaobaoSearch<Client> {
             TaobaoSearch::new(self.clone())
@@ -6480,121 +6408,6 @@ impl<C> TiktokShopStore<C> {
 }
 
 executable!(TiktokShopStore -> Value);
-
-/// Request builder for [`Client::shopee_search`]. Await it for the JSON.
-#[derive(Debug, Clone)]
-#[must_use = "a request does nothing until it is awaited or sent"]
-pub struct ShopeeSearch<C = Client> {
-    client: C,
-    call: Call,
-}
-
-impl<C> ShopeeSearch<C> {
-    pub(crate) fn new(client: C) -> Self {
-        let call = Call::new("/marketplace/shopee-search");
-        ShopeeSearch { client, call }
-    }
-
-    /// What to search for, e.g. 'iphone case' or 'air fryer'. Optional with `shop_id`.
-    pub fn q(mut self, value: impl Into<String>) -> Self {
-        self.call.query.set("q", value.into());
-        self
-    }
-
-    /// Shopee market: 'sg' (shopee.sg), 'id' (shopee.co.id), 'my' (shopee.com.my), 'th'
-    /// (shopee.co.th), 'vn' (shopee.vn), 'ph' (shopee.ph), 'tw' (shopee.tw), 'br'
-    /// (shopee.com.br). Default 'sg'. Prices are in that market's currency.
-    pub fn country(mut self, value: impl Into<String>) -> Self {
-        self.call.query.set("country", value.into());
-        self
-    }
-
-    /// Only this shop's products (the number in a shop's links, e.g. 442800909). Without `q` it
-    /// lists the shop.
-    pub fn shop_id(mut self, value: impl Into<String>) -> Self {
-        self.call.query.set("shop_id", value.into());
-        self
-    }
-
-    /// A Shopee search or category link (e.g. <https://shopee.sg/search?keyword=lego> or
-    /// <https://shopee.sg/Cases-Covers-cat.11013350.11013434.11027839>), used as it is; `q`,
-    /// `country`, `shop_id`, `sort` and the price filters are then ignored.
-    pub fn url(mut self, value: impl Into<String>) -> Self {
-        self.call.query.set("url", value.into());
-        self
-    }
-
-    /// Result order: relevance, sales, newest, price_asc, price_desc. API default: relevance.
-    pub fn sort(mut self, value: impl Into<String>) -> Self {
-        self.call.query.set("sort", value.into());
-        self
-    }
-
-    /// Lowest price, in the market's currency.
-    pub fn min_price(mut self, value: impl Into<i64>) -> Self {
-        self.call.query.set("min_price", value.into());
-        self
-    }
-
-    /// Highest price, in the market's currency.
-    pub fn max_price(mut self, value: impl Into<i64>) -> Self {
-        self.call.query.set("max_price", value.into());
-        self
-    }
-
-    /// Products to return, 1-40 (one Shopee results page). API default: 40.
-    pub fn max_results(mut self, value: impl Into<i64>) -> Self {
-        self.call.query.set("max_results", value.into());
-        self
-    }
-}
-
-executable!(ShopeeSearch -> Value);
-
-/// Request builder for [`Client::shopee_product`]. Await it for the JSON.
-#[derive(Debug, Clone)]
-#[must_use = "a request does nothing until it is awaited or sent"]
-pub struct ShopeeProduct<C = Client> {
-    client: C,
-    call: Call,
-}
-
-impl<C> ShopeeProduct<C> {
-    pub(crate) fn new(client: C) -> Self {
-        let call = Call::new("/marketplace/shopee-product");
-        ShopeeProduct { client, call }
-    }
-
-    /// A Shopee product link, e.g.
-    /// <https://shopee.sg/Beats-iPhone-17-Case-i.442800909.40270108836> or
-    /// <https://shopee.co.id/product/1426163997/40581375446>.
-    pub fn url(mut self, value: impl Into<String>) -> Self {
-        self.call.query.set("url", value.into());
-        self
-    }
-
-    /// Instead of `url`: the shop id (the first number after '-i.' in a product link).
-    pub fn shop_id(mut self, value: impl Into<String>) -> Self {
-        self.call.query.set("shop_id", value.into());
-        self
-    }
-
-    /// Instead of `url`: the item id (the second number after '-i.').
-    pub fn item_id(mut self, value: impl Into<String>) -> Self {
-        self.call.query.set("item_id", value.into());
-        self
-    }
-
-    /// With `shop_id` + `item_id`: Shopee market: 'sg' (shopee.sg), 'id' (shopee.co.id), 'my'
-    /// (shopee.com.my), 'th' (shopee.co.th), 'vn' (shopee.vn), 'ph' (shopee.ph), 'tw'
-    /// (shopee.tw), 'br' (shopee.com.br). Default 'sg'. Prices are in that market's currency.
-    pub fn country(mut self, value: impl Into<String>) -> Self {
-        self.call.query.set("country", value.into());
-        self
-    }
-}
-
-executable!(ShopeeProduct -> Value);
 
 /// Request builder for [`Client::taobao_search`]. Await it for the JSON.
 #[derive(Debug, Clone)]

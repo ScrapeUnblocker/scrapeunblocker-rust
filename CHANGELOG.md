@@ -3,6 +3,12 @@
 Versions follow the other ScrapeUnblocker SDKs (Python, Node.js, Ruby, PHP), so
 the same version number means the same API surface.
 
+## 0.23.0 (2026-12-08)
+
+- Removed `shopee_search` and `shopee_product`: the API deactivated the Shopee plugin on 2026-12-08, and `/marketplace/shopee-search` and `/marketplace/shopee-product` now answer 410 Gone (not billed).
+
+Breaking only for code that called these two methods; they no longer return data on any version.
+
 ## 0.22.0 (2026-11-23)
 
 - Sticky sessions: `GetPageSource`, `GetMarkdown`, `ListElements`, `GetParsed`,
