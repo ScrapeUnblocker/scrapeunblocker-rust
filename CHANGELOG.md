@@ -3,6 +3,15 @@
 Versions follow the other ScrapeUnblocker SDKs (Python, Node.js, Ruby, PHP), so
 the same version number means the same API surface.
 
+## 0.25.0 (2026-12-08)
+
+- `google_local` takes `.pages(n)` (1-10, default 1): how many result pages to fetch, about 20
+  businesses each, merged into one `results` list without repeats. Each page that returned new
+  businesses is billed as one request; `pagesFetched` in the response shows how many were. A search
+  can run out of results before `pages`.
+
+No breaking changes.
+
 ## 0.24.0 (2026-12-08)
 
 - New `screenshot(url)` (async and blocking) for the API's `screenshot` parameter: an

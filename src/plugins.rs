@@ -3921,12 +3921,13 @@ impl Client {
 
     /// Scrape Google Local business listings.
     ///
-    /// Runs a Google Local (`tbm=lcl`) search for `keyword` and returns up to ~20 businesses as
+    /// Runs a Google Local (`tbm=lcl`) search for `keyword` and returns ~20 businesses per page as
     /// JSON: `name`, `rating`, `reviews`, `price`, `category`, `address`, `phone`, `website`,
-    /// `hours`, and a top `review_snippet`. `phone` and `website` are null when Google does not
-    /// render them for that result - service businesses (plumbers, contractors) almost always carry
-    /// both. Local results are location-sensitive - set `proxy_country` (and optionally `gl`/`hl`)
-    /// to target a market.
+    /// `hours`, and a top `review_snippet`. Set `pages` (up to 10) to get more: the pages are
+    /// merged without repeats and each page that returned new businesses is billed as one request
+    /// (`pagesFetched`). `phone` and `website` are null when Google does not render them for that
+    /// result - service businesses (plumbers, contractors) almost always carry both. Local results
+    /// are location-sensitive - set `proxy_country` (and optionally `gl`/`hl`) to target a market.
     ///
     /// `keyword`: Search phrase, e.g. 'coffee shops in chicago' or 'plumbers near SW1A'.
     ///
@@ -13750,6 +13751,15 @@ impl<C> GoogleLocal<C> {
     /// Google country of search, ISO-2 lowercase, e.g. 'us', 'de'.
     pub fn gl(mut self, value: impl Into<String>) -> Self {
         self.call.query.set("gl", value.into());
+        self
+    }
+
+    /// How many result pages to fetch (~20 businesses each), merged into one `results` list
+    /// without repeats. Each page that returns new businesses is billed as one request;
+    /// `pagesFetched` shows how many were. A search can run out of results before `pages`. API
+    /// default: 1.
+    pub fn pages(mut self, value: impl Into<i64>) -> Self {
+        self.call.query.set("pages", value.into());
         self
     }
 }
