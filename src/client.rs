@@ -9,8 +9,10 @@ use reqwest::Url;
 use serde_json::Value;
 
 use crate::error::{api_error, Error, Result};
-use crate::models::{CapturedPage, PageHeaders, PageResult, ParsedPage, Step};
-use crate::request::{executable, Call, Decode};
+use crate::models::{
+    CapturedPage, PageHeaders, PageResult, ParsedPage, ScreenshotFormat, ScreenshotImage, Step,
+};
+use crate::request::{executable, Answer, Call, Decode};
 
 /// The production API host.
 pub const DEFAULT_BASE_URL: &str = "https://api.scrapeunblocker.com";
@@ -24,6 +26,10 @@ pub const API_KEY_ENV: &str = "SCRAPEUNBLOCKER_KEY";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 const API_KEY_HEADER: &str = "x-scrapeunblocker-key";
+
+/// The shortest time a screenshot call waits for its answer: the API gives
+/// one up to 90 seconds.
+const SCREENSHOT_MIN_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// Status codes worth retrying: concurrency limit, transient upstream outage
 /// and gateway errors. A 400/401/402/403 is deterministic - retrying only
@@ -209,7 +215,11 @@ impl Client {
 
         let mut attempt = 0;
         loop {
-            let sent = self.inner.http.post(url.clone()).body("").send().await;
+            let mut request = self.inner.http.post(url.clone()).body("");
+            if let Some(min) = call.min_timeout.filter(|min| *min > self.inner.timeout) {
+                request = request.timeout(min);
+            }
+            let sent = request.send().await;
             let response = match sent {
                 Ok(response) => response,
                 Err(e) if e.is_timeout() => return Err(Error::Timeout(e)),
@@ -229,18 +239,8 @@ impl Client {
                 continue;
             }
 
-            let header = |name: &str| {
-                response
-                    .headers()
-                    .get(name)
-                    .and_then(|v| v.to_str().ok())
-                    .map(str::to_owned)
-            };
-            let origin_status = header("x-origin-status");
-            let destination_url = header("x-destination-url");
-            // A sticky session call answered through another IP than the session's.
-            let session_changed = header("x-session-changed").is_some_and(|v| v.trim() == "true");
             let success = response.status().is_success();
+            let headers = response.headers().clone();
             let body = response.bytes().await.map_err(|e| {
                 if e.is_timeout() {
                     Error::Timeout(e)
@@ -248,16 +248,21 @@ impl Client {
                     Error::Connection(e)
                 }
             })?;
+            let answer = Answer {
+                status,
+                headers,
+                body: body.into(),
+            };
 
-            if success {
-                return T::decode_response(body.to_vec(), session_changed);
+            if success || T::delivered(&answer) {
+                return T::decode(answer);
             }
-            let text = String::from_utf8_lossy(&body).into_owned();
+            let text = String::from_utf8_lossy(&answer.body).into_owned();
             return Err(api_error(
                 status,
                 Some(text),
-                origin_status.as_deref(),
-                destination_url,
+                answer.header("x-origin-status"),
+                answer.header("x-destination-url").map(str::to_owned),
             )
             .into());
         }
@@ -356,6 +361,52 @@ impl Client {
         capture_xhr: impl Into<String>,
     ) -> GetPageWithXhr {
         GetPageWithXhr::new(self.clone(), url.into(), capture_xhr.into())
+    }
+
+    /// Take a screenshot of the rendered page: a PNG (or JPEG) of the page as
+    /// the API's browser drew it, returned as a [`ScreenshotImage`].
+    ///
+    /// The screenshot is taken after the page loads and after any
+    /// [`steps`](Screenshot::steps), so steps can close a cookie banner or
+    /// open a tab first. It shows the visible window (desktop size) unless
+    /// [`full_page`](Screenshot::full_page) asks for the whole page, which is
+    /// cut at 16,000 px ([`clipped`](ScreenshotImage::clipped)). A PNG over
+    /// 10 MB comes back as a JPEG; [`format`](ScreenshotImage::format) says
+    /// which. Billed like an HTML call.
+    ///
+    /// A target's own 404 or 410 page is photographed too and returned as a
+    /// result with [`origin_status`](ScreenshotImage::origin_status) set
+    /// (billed, as the not-found page is for
+    /// [`get_page_source`](Self::get_page_source), where it is
+    /// [`ApiErrorKind::TargetNotFound`](crate::ApiErrorKind::TargetNotFound)).
+    /// A page that loaded but could not be photographed is
+    /// [`ApiErrorKind::ScreenshotFailed`](crate::ApiErrorKind::ScreenshotFailed)
+    /// (HTTP 502) and a block is
+    /// [`ApiErrorKind::Blocked`](crate::ApiErrorKind::Blocked); neither is billed.
+    ///
+    /// The API gives a screenshot call up to 90 seconds, so it waits at least
+    /// 120 seconds for the answer even when the client's
+    /// [`timeout`](ClientBuilder::timeout) is lower.
+    ///
+    /// ```no_run
+    /// # async fn run(su: scrapeunblocker::Client) -> Result<(), Box<dyn std::error::Error>> {
+    /// use scrapeunblocker::ScreenshotFormat;
+    ///
+    /// let shot = su.screenshot("https://example.com").await?;
+    /// shot.save("example.png")?;
+    ///
+    /// let page = su
+    ///     .screenshot("https://en.wikipedia.org/wiki/Web_scraping")
+    ///     .full_page(true)
+    ///     .format(ScreenshotFormat::Jpeg)
+    ///     .await?;
+    /// println!("{:?} x {:?}, clipped: {}", page.width, page.height, page.clipped);
+    /// # Ok(()) }
+    /// ```
+    ///
+    /// Calls `POST /getPageSource` with `screenshot=true`.
+    pub fn screenshot(&self, url: impl Into<String>) -> Screenshot {
+        Screenshot::new(self.clone(), url.into())
     }
 
     /// Run a Google search and return the parsed SERP as JSON.
@@ -722,6 +773,58 @@ session's IP changed on this call."
 }
 
 executable!(GetPageWithXhr -> CapturedPage);
+
+/// Request builder for [`Client::screenshot`]. Await it for a [`ScreenshotImage`].
+#[derive(Debug, Clone)]
+#[must_use = "a request does nothing until it is awaited or sent"]
+pub struct Screenshot<C = Client> {
+    client: C,
+    call: Call,
+}
+
+impl<C> Screenshot<C> {
+    pub(crate) fn new(client: C, url: String) -> Self {
+        let mut call = Call::new("/getPageSource");
+        call.query.set("url", url);
+        call.query.set("screenshot", true);
+        call.min_timeout = Some(SCREENSHOT_MIN_TIMEOUT);
+        Screenshot { client, call }
+    }
+
+    /// Capture the whole scrollable page instead of the visible window. The
+    /// page is scrolled once first, so images that load on scroll are on it.
+    /// A page taller than 16,000 px is cut there and the result is
+    /// [`clipped`](ScreenshotImage::clipped).
+    pub fn full_page(mut self, full_page: bool) -> Self {
+        if full_page {
+            self.call.query.set("screenshot_full_page", true);
+        } else {
+            self.call.query.remove("screenshot_full_page");
+        }
+        self
+    }
+
+    /// [`ScreenshotFormat::Png`] (the API default, lossless) or
+    /// [`ScreenshotFormat::Jpeg`] (smaller).
+    pub fn format(mut self, format: ScreenshotFormat) -> Self {
+        self.call.query.set("screenshot_format", format.as_str());
+        self
+    }
+
+    /// ISO country code to route the request through, e.g. `"us"`.
+    pub fn proxy_country(mut self, country: impl Into<String>) -> Self {
+        self.call.query.set("proxy_country", country.into());
+        self
+    }
+
+    steps_setter!();
+    session_setter!(
+        "[`ScreenshotImage::session_changed`](crate::ScreenshotImage::session_changed) says \
+whether the session's IP changed on this call."
+    );
+}
+
+executable!(Screenshot -> ScreenshotImage);
 
 /// Request builder for [`Client::serp`]. Await it for the SERP JSON.
 #[derive(Debug, Clone)]

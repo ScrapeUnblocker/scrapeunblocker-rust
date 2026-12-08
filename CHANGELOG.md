@@ -3,6 +3,26 @@
 Versions follow the other ScrapeUnblocker SDKs (Python, Node.js, Ruby, PHP), so
 the same version number means the same API surface.
 
+## 0.24.0 (2026-12-08)
+
+- New `screenshot(url)` (async and blocking) for the API's `screenshot` parameter: an
+  image of the page as the API's browser rendered it, after the page loads and after
+  any `steps`. Returns a `ScreenshotImage` with `bytes`, `content_type`, `format`
+  (`ScreenshotFormat::Png` or `Jpeg`), `width` and `height` (`X-Screenshot-Width` /
+  `-Height`), `clipped` (a full page cut at 16,000 px), `origin_status`,
+  `session_changed` and a `save(path)` helper; its `Debug` output shows the size, not
+  the bytes. The builder takes `full_page` (whole page instead of the visible window),
+  `format` (PNG by default; a PNG over 10 MB comes back as a JPEG), `proxy_country`,
+  `steps` and `session`.
+- A target's own 404 or 410 page is photographed and returned as a `ScreenshotImage`
+  with `origin_status` set (billed), not as `ApiErrorKind::TargetNotFound`.
+- New `ApiErrorKind::ScreenshotFailed` (HTTP 502): the page loaded, but its screenshot
+  could not be taken. Not billed.
+- A screenshot call waits at least 120 seconds for its answer, even when the client's
+  timeout is lower (the API gives it up to 90 seconds).
+
+No breaking changes.
+
 ## 0.23.0 (2026-12-08)
 
 - Removed `shopee_search` and `shopee_product`: the API deactivated the Shopee plugin on 2026-12-08, and `/marketplace/shopee-search` and `/marketplace/shopee-product` now answer 410 Gone (not billed).

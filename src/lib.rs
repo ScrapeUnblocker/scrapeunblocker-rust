@@ -1,9 +1,9 @@
 //! Official Rust client for the [ScrapeUnblocker](https://www.scrapeunblocker.com) API.
 //!
 //! Scrape any page past Cloudflare, DataDome, PerimeterX, Akamai and other
-//! anti-bot protection, as rendered HTML, clean Markdown or parsed JSON; run
-//! Google searches; fetch images; and call ready-made plugins for sites such
-//! as Amazon, Walmart, Google Maps, Zillow and Booking.com.
+//! anti-bot protection, as rendered HTML, clean Markdown, parsed JSON or a
+//! screenshot; run Google searches; fetch images; and call ready-made plugins
+//! for sites such as Amazon, Walmart, Google Maps, Zillow and Booking.com.
 //!
 //! ```no_run
 //! use scrapeunblocker::{Client, Step};
@@ -20,6 +20,10 @@
 //! // Structured JSON, no parser to write
 //! let page = su.get_parsed("https://www.amazon.com/dp/B08N5WRWNW").proxy_country("us").await?;
 //! println!("{:?} {}", page.page_type, page.data["title"]);
+//!
+//! // A screenshot of the rendered page (PNG; `.full_page(true)` for the whole page)
+//! let shot = su.screenshot("https://example.com").await?;
+//! println!("{} bytes, {:?} x {:?}", shot.bytes.len(), shot.width, shot.height);
 //!
 //! // Google results
 //! let serp = su.serp("best running shoes").pages_to_check(2).await?;
@@ -66,11 +70,14 @@ pub mod blocking;
 
 pub use client::{
     Client, ClientBuilder, GetImage, GetMarkdown, GetPageSource, GetPageWithCookies,
-    GetPageWithHeaders, GetPageWithXhr, GetParsed, ListElements, Plugin, Serp, API_KEY_ENV,
-    DEFAULT_BASE_URL, DEFAULT_MAX_RETRIES, DEFAULT_TIMEOUT, VERSION,
+    GetPageWithHeaders, GetPageWithXhr, GetParsed, ListElements, Plugin, Screenshot, Serp,
+    API_KEY_ENV, DEFAULT_BASE_URL, DEFAULT_MAX_RETRIES, DEFAULT_TIMEOUT, VERSION,
 };
 pub use error::{ApiError, ApiErrorKind, Error, Result, StepFailure, TargetNotFound};
-pub use models::{CapturedPage, HeaderValues, PageHeaders, PageResult, ParsedPage, Step, XhrCall};
+pub use models::{
+    CapturedPage, HeaderValues, PageHeaders, PageResult, ParsedPage, ScreenshotFormat,
+    ScreenshotImage, Step, XhrCall,
+};
 pub use request::ResponseFuture;
 
 pub use serde_json;

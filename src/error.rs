@@ -127,6 +127,11 @@ pub enum ApiErrorKind {
     StepFailed,
     /// HTTP 429: too many concurrent requests on your key.
     RateLimit,
+    /// HTTP 502 from [`Client::screenshot`](crate::Client::screenshot): the
+    /// page loaded, but its screenshot could not be taken (or was over 10 MB).
+    /// Not billed. Like any 502 it is retried first
+    /// ([`ClientBuilder::max_retries`](crate::ClientBuilder::max_retries)).
+    ScreenshotFailed,
     /// HTTP 503: the target site returned a server-side outage page.
     UpstreamOutage,
     /// Any other HTTP 5xx.
@@ -279,6 +284,7 @@ pub(crate) fn api_error(
         422 if field("error").as_deref() == Some("step_failed") => ApiErrorKind::StepFailed,
         422 => ApiErrorKind::Validation,
         429 => ApiErrorKind::RateLimit,
+        502 if lower.contains("screenshot") => ApiErrorKind::ScreenshotFailed,
         503 => ApiErrorKind::UpstreamOutage,
         500..=599 => ApiErrorKind::Server,
         _ => ApiErrorKind::Other,

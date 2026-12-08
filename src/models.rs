@@ -1,6 +1,8 @@
 //! Return types for structured responses and the browser [`Step`] builder.
 
 use std::collections::BTreeMap;
+use std::fmt;
+use std::path::Path;
 
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -287,6 +289,122 @@ pub(crate) fn xhr_calls(value: Option<&Value>) -> Option<Vec<XhrCall>> {
     value
         .and_then(Value::as_array)
         .map(|items| items.iter().map(XhrCall::from_value).collect())
+}
+
+/// The image format of a screenshot, for
+/// [`Screenshot::format`](crate::Screenshot::format) and
+/// [`ScreenshotImage::format`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[non_exhaustive]
+pub enum ScreenshotFormat {
+    /// PNG: lossless (the default).
+    #[default]
+    Png,
+    /// JPEG: a smaller file.
+    Jpeg,
+}
+
+impl ScreenshotFormat {
+    /// The value the API takes, `"png"` or `"jpeg"`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ScreenshotFormat::Png => "png",
+            ScreenshotFormat::Jpeg => "jpeg",
+        }
+    }
+
+    /// The usual file extension, `"png"` or `"jpg"`.
+    pub fn extension(self) -> &'static str {
+        match self {
+            ScreenshotFormat::Png => "png",
+            ScreenshotFormat::Jpeg => "jpg",
+        }
+    }
+
+    pub(crate) fn content_type(self) -> &'static str {
+        match self {
+            ScreenshotFormat::Png => "image/png",
+            ScreenshotFormat::Jpeg => "image/jpeg",
+        }
+    }
+
+    /// The format of an image answer: by its `Content-Type`, else by the
+    /// bytes' signature. `None` when the answer is no PNG or JPEG.
+    pub(crate) fn of_image(content_type: Option<&str>, body: &[u8]) -> Option<Self> {
+        let media = content_type
+            .and_then(|ct| ct.split(';').next())
+            .map(|ct| ct.trim().to_ascii_lowercase())
+            .unwrap_or_default();
+        match media.as_str() {
+            "image/png" => Some(ScreenshotFormat::Png),
+            "image/jpeg" | "image/jpg" => Some(ScreenshotFormat::Jpeg),
+            _ if body.starts_with(b"\x89PNG\r\n\x1a\n") => Some(ScreenshotFormat::Png),
+            _ if body.starts_with(&[0xFF, 0xD8, 0xFF]) => Some(ScreenshotFormat::Jpeg),
+            _ => None,
+        }
+    }
+}
+
+impl fmt::Display for ScreenshotFormat {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// An image of the rendered page, from
+/// [`Client::screenshot`](crate::Client::screenshot).
+///
+/// Its `Debug` output shows the image's size, not its bytes.
+#[derive(Clone, PartialEq)]
+#[non_exhaustive]
+pub struct ScreenshotImage {
+    /// The image file as the API sent it.
+    pub bytes: Vec<u8>,
+    /// The response's `Content-Type`, `"image/png"` or `"image/jpeg"`.
+    pub content_type: String,
+    /// The image's format. A PNG over 10 MB comes back as a JPEG, so this can
+    /// differ from the format asked for.
+    pub format: ScreenshotFormat,
+    /// Width in pixels (`X-Screenshot-Width`), when the API sent it.
+    pub width: Option<u32>,
+    /// Height in pixels (`X-Screenshot-Height`), when the API sent it.
+    pub height: Option<u32>,
+    /// `true` when a [`full_page`](crate::Screenshot::full_page) screenshot
+    /// was cut at 16,000 px because the page went on below
+    /// (`X-Screenshot-Clipped`).
+    pub clipped: bool,
+    /// The status the target answered with, when the API reported it
+    /// (`X-Origin-Status`): `Some(404)` or `Some(410)` when the image shows
+    /// the target's own not-found page (billed).
+    pub origin_status: Option<u16>,
+    /// `true` when the request named a sticky
+    /// [`session`](crate::Screenshot::session) and the API answered it through
+    /// another IP than the session's (the `X-Session-Changed` header).
+    pub session_changed: bool,
+}
+
+impl ScreenshotImage {
+    /// Write the image to a file, e.g. `"page.png"`; see
+    /// [`ScreenshotFormat::extension`] for the extension that matches
+    /// [`format`](Self::format).
+    pub fn save(&self, path: impl AsRef<Path>) -> std::io::Result<()> {
+        std::fs::write(path, &self.bytes)
+    }
+}
+
+impl fmt::Debug for ScreenshotImage {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ScreenshotImage")
+            .field("bytes", &format_args!("<{} bytes>", self.bytes.len()))
+            .field("content_type", &self.content_type)
+            .field("format", &self.format)
+            .field("width", &self.width)
+            .field("height", &self.height)
+            .field("clipped", &self.clipped)
+            .field("origin_status", &self.origin_status)
+            .field("session_changed", &self.session_changed)
+            .finish()
+    }
 }
 
 /// One browser action for the `steps` option of

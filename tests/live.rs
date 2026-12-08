@@ -1,7 +1,7 @@
 //! Calls against a real API host. Ignored by default; run with
 //! `SCRAPEUNBLOCKER_KEY=... [SCRAPEUNBLOCKER_BASE_URL=...] cargo test --test live -- --ignored`.
 
-use scrapeunblocker::{ApiErrorKind, Client};
+use scrapeunblocker::{ApiErrorKind, Client, ScreenshotFormat};
 
 fn client() -> Client {
     let mut builder = Client::builder();
@@ -40,6 +40,32 @@ async fn serp_and_a_plugin() {
 
     let trends = su.google_trends(["coffee", "tea"]).geo("US").await.unwrap();
     assert!(trends.is_object(), "{trends}");
+}
+
+#[tokio::test]
+#[ignore]
+async fn screenshot_png_and_full_page_jpeg() {
+    let su = client();
+    let shot = su.screenshot("https://books.toscrape.com/").await.unwrap();
+    println!("window: {shot:?}");
+    assert!(shot.bytes.starts_with(b"\x89PNG\r\n\x1a\n"), "{shot:?}");
+    assert_eq!(shot.format, ScreenshotFormat::Png);
+    assert_eq!(shot.content_type, "image/png");
+    assert!(shot.width.is_some_and(|w| w > 0), "{shot:?}");
+    assert!(shot.height.is_some_and(|h| h > 0), "{shot:?}");
+    assert!(!shot.clipped);
+
+    let page = su
+        .screenshot("https://en.wikipedia.org/wiki/Web_scraping")
+        .full_page(true)
+        .format(ScreenshotFormat::Jpeg)
+        .await
+        .unwrap();
+    println!("full page: {page:?}");
+    assert!(page.bytes.starts_with(&[0xFF, 0xD8, 0xFF]), "{page:?}");
+    assert_eq!(page.format, ScreenshotFormat::Jpeg);
+    let (width, height) = (page.width.unwrap(), page.height.unwrap());
+    assert!(height > width, "{page:?}");
 }
 
 #[tokio::test]

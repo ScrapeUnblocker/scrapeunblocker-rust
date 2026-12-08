@@ -1,9 +1,9 @@
 [package]
 name = "scrapeunblocker"
-version = "0.23.0"
+version = "0.24.0"
 edition = "2021"
 rust-version = "1.88"
-description = "Official Rust client for the ScrapeUnblocker API - scrape any page past Cloudflare, DataDome, PerimeterX and Akamai as HTML, Markdown or parsed JSON."
+description = "Official Rust client for the ScrapeUnblocker API - scrape any page past Cloudflare, DataDome, PerimeterX and Akamai as HTML, Markdown, parsed JSON or a screenshot."
 license = "MIT"
 repository = "https://github.com/ScrapeUnblocker/scrapeunblocker-rust"
 homepage = "https://www.scrapeunblocker.com/?utm_source=crates.io&utm_medium=integration&utm_campaign=rust-sdk"

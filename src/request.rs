@@ -3,11 +3,15 @@
 
 use std::future::Future;
 use std::pin::Pin;
+use std::time::Duration;
 
+use reqwest::header::HeaderMap;
 use serde_json::Value;
 
 use crate::error::{Error, Result};
-use crate::models::{CapturedPage, PageHeaders, PageResult, ParsedPage};
+use crate::models::{
+    CapturedPage, PageHeaders, PageResult, ParsedPage, ScreenshotFormat, ScreenshotImage,
+};
 
 /// The future a request builder turns into when awaited.
 ///
@@ -60,6 +64,9 @@ pub(crate) fn joined<S: Into<String>>(values: impl IntoIterator<Item = S>, sep: 
 pub(crate) struct Call {
     pub(crate) path: String,
     pub(crate) query: Query,
+    /// The shortest time this call waits for its answer, even when the
+    /// client's own timeout is lower (a screenshot call can take 90 s).
+    pub(crate) min_timeout: Option<Duration>,
 }
 
 impl Call {
@@ -67,87 +74,137 @@ impl Call {
         Call {
             path: path.into(),
             query: Query::new(),
+            min_timeout: None,
         }
     }
 }
 
-/// How a successful response body becomes a builder's output.
-pub(crate) trait Decode: Sized + Send + 'static {
-    fn decode(body: Vec<u8>) -> Result<Self>;
+/// An API response as a decoder sees it.
+pub(crate) struct Answer {
+    pub(crate) status: u16,
+    pub(crate) headers: HeaderMap,
+    pub(crate) body: Vec<u8>,
+}
 
-    /// Decode a successful response, told whether it carried
-    /// `X-Session-Changed: true`. Types with a `session_changed` field
-    /// override this; the rest ignore the flag.
-    fn decode_response(body: Vec<u8>, session_changed: bool) -> Result<Self> {
-        let _ = session_changed;
-        Self::decode(body)
+impl Answer {
+    /// A response header as text, `None` when absent or not valid text.
+    pub(crate) fn header(&self, name: &str) -> Option<&str> {
+        self.headers.get(name)?.to_str().ok()
+    }
+
+    /// A response header parsed as a number, `None` when absent or not one.
+    pub(crate) fn header_number<T: std::str::FromStr>(&self, name: &str) -> Option<T> {
+        self.header(name)?.trim().parse().ok()
+    }
+
+    /// A sticky session call answered through another IP than the session's.
+    pub(crate) fn session_changed(&self) -> bool {
+        self.header("x-session-changed")
+            .is_some_and(|v| v.trim() == "true")
     }
 }
 
+/// How a response becomes a builder's output.
+pub(crate) trait Decode: Sized + Send + 'static {
+    /// Decode a successful answer, or one [`delivered`](Decode::delivered)
+    /// says is a result.
+    fn decode(answer: Answer) -> Result<Self>;
+
+    /// Whether an answer with an error status still carries this type's
+    /// result rather than an error.
+    fn delivered(answer: &Answer) -> bool {
+        let _ = answer;
+        false
+    }
+}
+
+fn json(body: &[u8]) -> Result<Value> {
+    serde_json::from_slice(body).map_err(|e| Error::Decode(format!("expected JSON: {e}")))
+}
+
 impl Decode for String {
-    fn decode(body: Vec<u8>) -> Result<Self> {
-        Ok(String::from_utf8(body)
+    fn decode(answer: Answer) -> Result<Self> {
+        Ok(String::from_utf8(answer.body)
             .unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned()))
     }
 }
 
 impl Decode for Vec<u8> {
-    fn decode(body: Vec<u8>) -> Result<Self> {
-        Ok(body)
+    fn decode(answer: Answer) -> Result<Self> {
+        Ok(answer.body)
     }
 }
 
 impl Decode for Value {
-    fn decode(body: Vec<u8>) -> Result<Self> {
-        serde_json::from_slice(&body).map_err(|e| Error::Decode(format!("expected JSON: {e}")))
+    fn decode(answer: Answer) -> Result<Self> {
+        json(&answer.body)
     }
 }
 
 impl Decode for ParsedPage {
-    fn decode(body: Vec<u8>) -> Result<Self> {
-        Self::decode_response(body, false)
-    }
-
-    fn decode_response(body: Vec<u8>, session_changed: bool) -> Result<Self> {
-        let mut page = ParsedPage::from_value(Value::decode(body)?);
-        page.session_changed = session_changed;
+    fn decode(answer: Answer) -> Result<Self> {
+        let mut page = ParsedPage::from_value(json(&answer.body)?);
+        page.session_changed = answer.session_changed();
         Ok(page)
     }
 }
 
 impl Decode for PageResult {
-    fn decode(body: Vec<u8>) -> Result<Self> {
-        Self::decode_response(body, false)
-    }
-
-    fn decode_response(body: Vec<u8>, session_changed: bool) -> Result<Self> {
-        let mut page = PageResult::from_value(Value::decode(body)?);
-        page.session_changed = session_changed;
+    fn decode(answer: Answer) -> Result<Self> {
+        let mut page = PageResult::from_value(json(&answer.body)?);
+        page.session_changed = answer.session_changed();
         Ok(page)
     }
 }
 
 impl Decode for CapturedPage {
-    fn decode(body: Vec<u8>) -> Result<Self> {
-        Self::decode_response(body, false)
-    }
-
-    fn decode_response(body: Vec<u8>, session_changed: bool) -> Result<Self> {
-        let mut page = CapturedPage::from_value(Value::decode(body)?);
-        page.session_changed = session_changed;
+    fn decode(answer: Answer) -> Result<Self> {
+        let mut page = CapturedPage::from_value(json(&answer.body)?);
+        page.session_changed = answer.session_changed();
         Ok(page)
     }
 }
 
 impl Decode for PageHeaders {
-    fn decode(body: Vec<u8>) -> Result<Self> {
-        Self::decode_response(body, false)
+    fn decode(answer: Answer) -> Result<Self> {
+        let mut page = PageHeaders::from_value(json(&answer.body)?);
+        page.session_changed = answer.session_changed();
+        Ok(page)
+    }
+}
+
+impl Decode for ScreenshotImage {
+    fn decode(answer: Answer) -> Result<Self> {
+        let content_type = answer.header("content-type");
+        let Some(format) = ScreenshotFormat::of_image(content_type, &answer.body) else {
+            return Err(Error::Decode(format!(
+                "expected a PNG or JPEG image, got Content-Type {:?} (an API host without \
+                 screenshot support answers with the page's HTML)",
+                content_type.unwrap_or("")
+            )));
+        };
+        Ok(ScreenshotImage {
+            content_type: content_type
+                .filter(|ct| ct.trim().to_ascii_lowercase().starts_with("image/"))
+                .map_or_else(|| format.content_type().to_owned(), str::to_owned),
+            format,
+            width: answer.header_number("x-screenshot-width"),
+            height: answer.header_number("x-screenshot-height"),
+            clipped: answer
+                .header("x-screenshot-clipped")
+                .is_some_and(|v| v.trim().eq_ignore_ascii_case("true")),
+            origin_status: answer.header_number("x-origin-status"),
+            session_changed: answer.session_changed(),
+            bytes: answer.body,
+        })
     }
 
-    fn decode_response(body: Vec<u8>, session_changed: bool) -> Result<Self> {
-        let mut page = PageHeaders::from_value(Value::decode(body)?);
-        page.session_changed = session_changed;
-        Ok(page)
+    /// The target's own 404 or 410 page is photographed too (billed): the API
+    /// answers with that status, `X-Origin-Status` and the image.
+    fn delivered(answer: &Answer) -> bool {
+        matches!(answer.status, 404 | 410)
+            && answer.header("x-origin-status").is_some()
+            && ScreenshotFormat::of_image(answer.header("content-type"), &answer.body).is_some()
     }
 }
 

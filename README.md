@@ -3,8 +3,8 @@
 Official Rust client for the [ScrapeUnblocker](https://www.scrapeunblocker.com?utm_source=crates.io&utm_medium=integration&utm_campaign=rust-sdk) web scraping API.
 
 Scrape any page past Cloudflare, DataDome, PerimeterX, Akamai and other
-anti-bot protection, as rendered HTML, clean Markdown or parsed JSON; run
-Google searches; fetch images; and call ready-made plugins for Amazon,
+anti-bot protection, as rendered HTML, clean Markdown, parsed JSON or a
+screenshot; run Google searches; fetch images; and call ready-made plugins for Amazon,
 Walmart, Google Maps, Zillow, Booking.com and 170+ other sites. Async
 (Tokio) with an optional blocking client, typed errors and automatic retries.
 
@@ -264,6 +264,45 @@ Each `XhrCall` has `url`, `method`, `status`, `content_type`, `body` (text) and
 matching call with 403 or 429, the request fails like a block and
 is not billed.
 
+## Screenshots
+
+`screenshot` returns an image of the page as our browser rendered it: a PNG of
+the visible window (desktop size) by default. It is taken after the page loads
+and after your `steps`, so steps can close a cookie banner or open a tab first.
+
+```rust
+use scrapeunblocker::ScreenshotFormat;
+
+let shot = su.screenshot("https://books.toscrape.com/").await?;
+shot.save("books.png")?;
+println!("{:?} x {:?}", shot.width, shot.height);
+
+let page = su
+    .screenshot("https://en.wikipedia.org/wiki/Web_scraping")
+    .full_page(true)                  // the whole page, not only the window
+    .format(ScreenshotFormat::Jpeg)   // smaller than the PNG default
+    .await?;
+page.save(format!("wiki.{}", page.format.extension()))?;
+if page.clipped {
+    println!("the page went on below 16,000 px");
+}
+```
+
+A `ScreenshotImage` has `bytes`, `content_type`, `format` (`Png` or `Jpeg`),
+`width`, `height`, `clipped`, `origin_status` and `session_changed`. A full page
+is scrolled once first, so images that load on scroll are on it, and is cut at
+16,000 px (`clipped`). A PNG over 10 MB comes back as a JPEG: check `format`,
+not the format you asked for. The builder also takes `proxy_country` and
+`session`.
+
+Billed like an HTML call. A target's own 404 or 410 page is photographed too and
+comes back as a result with `origin_status` set (billed); `get_page_source`
+reports the same page as `ApiErrorKind::TargetNotFound`. A page that loaded but
+could not be photographed is `ApiErrorKind::ScreenshotFailed` (HTTP 502) and a
+block is `ApiErrorKind::Blocked`; neither is billed. The API gives a screenshot
+call up to 90 seconds, so it waits at least 120 seconds for the answer even when
+the client's timeout is lower.
+
 ## Sticky sessions
 
 Set `session` to keep a flow on one IP, the way you would with a sticky proxy
@@ -274,7 +313,7 @@ your API key only. The id is 1-64 letters, digits, `_`, `.` or `-` (anything
 else is an HTTP 422, `ApiErrorKind::Validation`). Every page builder has
 `.session(id)`, and it combines with their other options: `get_page_source`,
 `get_markdown`, `list_elements`, `get_parsed`, `get_page_with_cookies`,
-`get_page_with_headers` and `get_page_with_xhr`.
+`get_page_with_headers`, `get_page_with_xhr` and `screenshot`.
 
 ```rust
 let first = su
@@ -297,8 +336,8 @@ through other IPs (also flagged) without moving the session. A call that names a
 different `proxy_country` than the session's gets a new IP in that country
 (flagged).
 
-`session_changed` is on `ParsedPage`, `PageResult`, `PageHeaders` and
-`CapturedPage`. `get_page_source` and `get_markdown` return a `String` and
+`session_changed` is on `ParsedPage`, `PageResult`, `PageHeaders`,
+`CapturedPage` and `ScreenshotImage`. `get_page_source` and `get_markdown` return a `String` and
 `list_elements` a JSON `Value`, which cannot carry it: use one of the other
 builders when you need to know whether the IP changed.
 
@@ -326,7 +365,7 @@ Enable the `blocking` feature for code without an async runtime. Same methods,
 finish a request with `.send()`:
 
 ```toml
-scrapeunblocker = { version = "0.22", features = ["blocking"] }
+scrapeunblocker = { version = "0.24", features = ["blocking"] }
 ```
 
 ```rust
@@ -384,6 +423,7 @@ match su.get_page_source("https://example.com").await {
 | `Validation` | 422 | Missing or wrong-typed parameter; `body` holds the `detail` array |
 | `StepFailed` | 422 | A browser step failed; `step_failed` has `step_index`, `action`, `reason`, `selector`, `html` |
 | `RateLimit` | 429 | Too many concurrent requests |
+| `ScreenshotFailed` | 502 | `screenshot`: the page loaded, but its screenshot could not be taken (not billed) |
 | `UpstreamOutage` | 503 | The target origin is down |
 | `Server` | 5xx | Unexpected server error, including a 504 upstream timeout |
 
@@ -402,7 +442,7 @@ The default TLS backend is reqwest's default. To choose another, turn off
 default features:
 
 ```toml
-scrapeunblocker = { version = "0.22", default-features = false, features = ["rustls"] }  # or "native-tls"
+scrapeunblocker = { version = "0.24", default-features = false, features = ["rustls"] }  # or "native-tls"
 ```
 
 ## Links

@@ -22,7 +22,7 @@ use std::sync::Arc;
 
 use crate::client::{
     ClientBuilder, GetImage, GetMarkdown, GetPageSource, GetPageWithCookies, GetPageWithHeaders,
-    GetPageWithXhr, GetParsed, ListElements, Plugin, Serp,
+    GetPageWithXhr, GetParsed, ListElements, Plugin, Screenshot, Serp,
 };
 use crate::error::{Error, Result};
 use crate::request::{Call, Decode};
@@ -112,6 +112,11 @@ impl Client {
         capture_xhr: impl Into<String>,
     ) -> GetPageWithXhr<Client> {
         GetPageWithXhr::new(self.clone(), url.into(), capture_xhr.into())
+    }
+
+    /// Take a screenshot of the rendered page. See [`crate::Client::screenshot`].
+    pub fn screenshot(&self, url: impl Into<String>) -> Screenshot<Client> {
+        Screenshot::new(self.clone(), url.into())
     }
 
     /// Run a Google search. See [`crate::Client::serp`].
