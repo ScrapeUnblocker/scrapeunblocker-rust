@@ -3,6 +3,20 @@
 Versions follow the other ScrapeUnblocker SDKs (Python, Node.js, Ruby, PHP), so
 the same version number means the same API surface.
 
+## 0.27.0 (2026-12-09)
+
+- `google_lens` takes two new setters. `.tab(name)` picks which Lens results come back: `"visual"`
+  (default) - the visual matches, as before; `"exact"` - Lens's Exact matches: the pages that use
+  this same image (any size or crop), returned in `exactMatches`, each with `title`, `url`,
+  `domain`, `source`, `date` when Google shows one, the image's `width` and `height` on that page,
+  `thumbnailUrl` and `position`, with `totalMatches` for how many the tab lists. An image no other
+  page uses returns an empty `exactMatches`. `.full_urls(true)` (with `.tab("exact")`) waits up to
+  about 40 seconds longer for the matches' real page URLs; without it, a match whose link has not
+  come yet has a Google redirect link as its `url` and `domain` null. Billed the same. Both are only
+  sent when set, so other requests are unchanged.
+
+No breaking changes.
+
 ## 0.26.0 (2026-12-09)
 
 - `serp` takes the new `.language(code)` setter: the language of the Google interface as a

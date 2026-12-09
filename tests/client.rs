@@ -333,6 +333,41 @@ async fn serp_sends_language_only_when_set() {
     su.serp("hello world").await.unwrap();
 }
 
+#[tokio::test]
+async fn google_lens_sends_tab_and_full_urls_only_when_set() {
+    let server = MockServer::start().await;
+    Mock::given(path("/images/google-lens"))
+        .and(query_param("url", "https://example.com/photo.jpg"))
+        .and(query_param("tab", "exact"))
+        .and(query_param("full_urls", "true"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({"exactMatches": [], "totalMatches": 0})),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(path("/images/google-lens"))
+        .and(query_param_is_missing("tab"))
+        .and(query_param_is_missing("full_urls"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"visualMatches": []})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let su = client(&server).await;
+
+    let lens = su
+        .google_lens("https://example.com/photo.jpg")
+        .tab("exact")
+        .full_urls(true)
+        .await
+        .unwrap();
+    assert_eq!(lens["exactMatches"], json!([]));
+    su.google_lens("https://example.com/photo.jpg")
+        .await
+        .unwrap();
+}
+
 async fn error_for(status: u16, body: &str, headers: &[(&str, &str)]) -> Error {
     let server = MockServer::start().await;
     let mut response = ResponseTemplate::new(status).set_body_string(body);
