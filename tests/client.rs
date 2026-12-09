@@ -295,11 +295,42 @@ async fn unset_options_are_not_sent() {
     Mock::given(path("/serpApi"))
         .and(query_param_is_missing("pages_to_check"))
         .and(query_param_is_missing("proxy_country"))
+        .and(query_param_is_missing("language"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({})))
         .expect(1)
         .mount(&server)
         .await;
     client(&server).await.serp("q").await.unwrap();
+}
+
+#[tokio::test]
+async fn serp_sends_language_only_when_set() {
+    let server = MockServer::start().await;
+    Mock::given(path("/serpApi"))
+        .and(query_param("language", "de"))
+        .and(query_param("proxy_country", "de"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({"organic": [], "language": "de"})),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(path("/serpApi"))
+        .and(query_param_is_missing("language"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"organic": []})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let su = client(&server).await;
+
+    let serp = su
+        .serp("hello world")
+        .proxy_country("de")
+        .language("de")
+        .await
+        .unwrap();
+    assert_eq!(serp["language"], "de");
+    su.serp("hello world").await.unwrap();
 }
 
 async fn error_for(status: u16, body: &str, headers: &[(&str, &str)]) -> Error {

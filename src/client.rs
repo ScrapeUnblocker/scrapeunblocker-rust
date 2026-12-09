@@ -414,11 +414,21 @@ impl Client {
     /// The result has `organic` results and `topAds` / `bottomAds` (title,
     /// real url, description, position, displayedUrl, domain, favicon,
     /// sitelinks; organic adds source, date, rating, richSnippet and
-    /// thumbnail, ads advertiser), `aiOverview`, `totalResults`, and the first
-    /// page's other blocks: peopleAlsoAsk, relatedSearches,
-    /// relatedSearchLinks, knowledgeGraph, topStories, videos, localResults,
-    /// shoppingResults and spellingCorrection (each empty or null when Google
-    /// shows none).
+    /// thumbnail, ads advertiser), `aiOverview`, `totalResults`, the
+    /// `proxyCountry` and `language` actually used, and the first page's
+    /// other blocks: peopleAlsoAsk, relatedSearches, relatedSearchLinks,
+    /// knowledgeGraph, topStories, videos (title, url, platform, channel,
+    /// date, duration, views), shortVideos (title, url, platform, channel,
+    /// duration), images (title, url of the page, source, imageUrl),
+    /// discussions (social posts and forum threads: title, url, platform,
+    /// author, date, publishedAt, engagement, duration), localResults,
+    /// relatedWebsites (title, url, domain, source, ...), hotels (name, price,
+    /// priceRaw, currency, rating, ratingMax, reviews, stars, source, url,
+    /// ...), shoppingResults, sponsoredProducts (shopping ads: the
+    /// shoppingResults fields plus domain; url is null because an ad links
+    /// through Google's click tracker) and spellingCorrection (each empty or
+    /// null when Google shows none). Every block is read the same way
+    /// whatever [`language`](Serp::language) the page is in.
     ///
     /// Calls `POST /serpApi`.
     pub fn serp(&self, keyword: impl Into<String>) -> Serp {
@@ -864,9 +874,24 @@ impl<C> Serp<C> {
     /// a results page's links a few at a time, the last ones up to about 40
     /// seconds after the search. Without this the call returns sooner, and a
     /// result whose link has not come yet has the site's home page as its
-    /// `url`. Billed the same.
+    /// `url`. With it, the links of the page's video, short video, discussion
+    /// and related-website cards are followed to the real page as well.
+    /// Billed the same.
     pub fn full_urls(mut self, full_urls: bool) -> Self {
         self.call.query.set("full_urls", full_urls);
+        self
+    }
+
+    /// Language of the Google interface, as a language code: `"de"`, `"fr"`,
+    /// `"pt-BR"`, `"zh-TW"` (Google's `hl`). English when not set. It is more
+    /// than the labels: Google ranks by it too, so `.language("de")` with
+    /// `.proxy_country("de")` returns what a German user sees (German
+    /// Wikipedia, the brand's German accounts). The response's `language`
+    /// says which language was used. A value that is not a language code
+    /// fails with [`ApiErrorKind::Validation`](crate::ApiErrorKind::Validation)
+    /// (422).
+    pub fn language(mut self, language: impl Into<String>) -> Self {
+        self.call.query.set("language", language.into());
         self
     }
 }

@@ -3,6 +3,23 @@
 Versions follow the other ScrapeUnblocker SDKs (Python, Node.js, Ruby, PHP), so
 the same version number means the same API surface.
 
+## 0.26.0 (2026-12-09)
+
+- `serp` takes the new `.language(code)` setter: the language of the Google interface as a
+  language code (`"de"`, `"fr"`, `"pt-BR"`, `"zh-TW"`, Google's `hl`); English when not set. Google
+  ranks by it too, so `.language("de")` with `.proxy_country("de")` returns what a German user
+  sees. The response has a new top-level `language` field with the language actually used. A value
+  that is not a language code fails with `ApiErrorKind::Validation` (422). The parameter is only
+  sent when set, so other requests are unchanged.
+- The `serp` docs and README list the new first-page blocks the API returns: `shortVideos`,
+  `images`, `discussions` (social posts and forum threads), `relatedWebsites`, `hotels` and
+  `sponsoredProducts` (shopping ads, `url` is null), plus `views` on `videos`. Each is `[]` when
+  Google shows none, and every block is read the same way whatever language the page is in.
+  `.full_urls(true)` now also follows the links of video, short video, discussion and
+  related-website cards to the real page.
+
+No breaking changes.
+
 ## 0.25.0 (2026-12-08)
 
 - `google_local` takes `.pages(n)` (1-10, default 1): how many result pages to fetch, about 20

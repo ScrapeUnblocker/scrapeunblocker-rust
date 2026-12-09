@@ -144,7 +144,29 @@ for result in serp["organic"].as_array().into_iter().flatten() {
 ```
 
 `.full_urls(true)` waits until every result has its real URL (up to about 40
-seconds longer, billed the same).
+seconds longer, billed the same). It also follows the links of video, short
+video, discussion and related-website cards to the real page.
+
+The first page's other blocks come too, each empty when Google shows none:
+`peopleAlsoAsk`, `relatedSearches`, `relatedSearchLinks`, `knowledgeGraph`,
+`topStories`, `videos` (with `views`), `shortVideos`, `images` (`imageUrl` and
+the page's `url`), `discussions` (social posts and forum threads),
+`localResults`, `relatedWebsites`, `hotels`, `shoppingResults`,
+`sponsoredProducts` (shopping ads; `url` is null because an ad links through
+Google's click tracker) and `spellingCorrection`. Every block is read the same
+way whatever language the page is in.
+
+`.language("de")` sets the language of the Google interface, as a language
+code: `"de"`, `"fr"`, `"pt-BR"`, `"zh-TW"` (Google's `hl`); English when not
+set. Google ranks by it too, so `.language("de")` with `.proxy_country("de")`
+returns what a German user sees (German Wikipedia, the brand's German
+accounts). The response's `language` says which language was used; a value
+that is not a language code fails with `ApiErrorKind::Validation` (422).
+
+```rust
+let serp = su.serp("adidas").proxy_country("de").language("de").await?;
+println!("{} {}", serp["language"], serp["proxyCountry"]);
+```
 
 ## Plugins
 
