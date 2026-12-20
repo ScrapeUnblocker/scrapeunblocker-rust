@@ -3,6 +3,12 @@
 Versions follow the other ScrapeUnblocker SDKs (Python, Node.js, Ruby, PHP), so
 the same version number means the same API surface.
 
+## 0.27.1 (2026-12-20)
+
+- `trustpilot_reviews` documentation: without a login Trustpilot shows 10 pages (200 reviews) of each filter combination. A `page` above 10 is answered with a `400` (not billed) that says how to reach more reviews - split the list by `stars`, `search` or `language` - and the response's `pagination.reachablePages` tells how many of `totalPages` can be fetched. Each page fetched is billed as one request (`pagesFetched`). No code changes.
+
+No breaking changes.
+
 ## 0.27.0 (2026-12-09)
 
 - `google_lens` takes two new setters. `.tab(name)` picks which Lens results come back: `"visual"`

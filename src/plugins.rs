@@ -3058,9 +3058,12 @@ impl Client {
     /// `rating`, `title`, `text`, `verified`, `verificationLevel`, `verificationSource`, `source`,
     /// `pending`, `merged`, `author` (name, country, review count, `id`, `image`, `profileUrl`,
     /// `reviewsOfThisCompany`), `reply` (the company's response, with dates) and `date` /
-    /// `experiencedDate` / `updatedDate`. Page with `page`/`pages` (20 reviews per page), and
-    /// filter with `stars`, `sort` (recency/relevancy), `language`, `date`, `search`, `verified` or
-    /// `replies`.
+    /// `experiencedDate` / `updatedDate`. Page with `page`/`pages` (20 reviews per page, each page
+    /// fetched is billed as one request: `pagesFetched`), and filter with `stars`, `sort`
+    /// (recency/relevancy), `language`, `date`, `search`, `verified` or `replies`. Without a login
+    /// Trustpilot shows 10 pages (200 reviews) of each filter combination;
+    /// `pagination.reachablePages` says how many of `totalPages` can be fetched, and splitting by
+    /// `stars` or `search` reaches older reviews.
     ///
     /// `company`: The reviewed company's domain, e.g. 'www.nike.com' or 'nike.com'. A full site URL
     /// or a pasted Trustpilot review URL is also accepted.
@@ -12197,14 +12200,17 @@ impl<C> TrustpilotReviews<C> {
         TrustpilotReviews { client, call }
     }
 
-    /// 1-based page to start from (20 reviews/page). API default: 1.
+    /// 1-based page to start from (20 reviews/page), up to 10: Trustpilot shows no more of one
+    /// filter combination without a login. To reach more reviews, split the list with `stars`,
+    /// `search` or `language`. API default: 1.
     pub fn page(mut self, value: impl Into<i64>) -> Self {
         self.call.query.set("page", value.into());
         self
     }
 
     /// How many consecutive pages to fetch from `page` onward (20 reviews each). Stops early at
-    /// the last page. API default: 1.
+    /// the last page, or at page 10. Each page fetched is billed as one request
+    /// (`pagesFetched`). API default: 1.
     pub fn pages(mut self, value: impl Into<i64>) -> Self {
         self.call.query.set("pages", value.into());
         self
