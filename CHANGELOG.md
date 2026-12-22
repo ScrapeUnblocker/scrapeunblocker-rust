@@ -3,6 +3,12 @@
 Versions follow the other ScrapeUnblocker SDKs (Python, Node.js, Ruby, PHP), so
 the same version number means the same API surface.
 
+## 0.28.0 (2026-12-22)
+
+- Removed `wish_search` and `wish_product`: Wish closed the wish.com store they read, so the API deactivated the plugin on 2026-12-22, and `/marketplace/wish-search` and `/marketplace/wish-product` now answer 410 Gone (not billed).
+
+Breaking only for code that called these two methods; they no longer return data on any version.
+
 ## 0.27.1 (2026-12-20)
 
 - `trustpilot_reviews` documentation: without a login Trustpilot shows 10 pages (200 reviews) of each filter combination. A `page` above 10 is answered with a `400` (not billed) that says how to reach more reviews - split the list by `stars`, `search` or `language` - and the response's `pagination.reachablePages` tells how many of `totalPages` can be fetched. Each page fetched is billed as one request (`pagesFetched`). No code changes.

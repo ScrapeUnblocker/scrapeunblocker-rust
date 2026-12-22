@@ -520,47 +520,6 @@ impl Client {
         Alibaba1688Product::new(self.clone())
     }
 
-    /// Scrape Wish product search.
-    ///
-    /// Searches Wish (wish.com) for `query` and returns `products`: `id`, `name`, `url`, `price`,
-    /// `originalPrice` (crossed-out price, when discounted), `currency`, `priceText`, `priceUsd`
-    /// (Wish's USD value, comparable across markets), `shipping`, `rating`, `ratingCount`,
-    /// `numBought`, `inventory`, `colors`, `sizes`, `merchant` (`id`, `name`, `rating`,
-    /// `ratingCount`, `feedback`, `country`), `originCountry`, `shipsFrom`, `tileText`,
-    /// `isWishPick`, `position`, `image` and `thumbnail`, plus `totalResults` and `nextPage`. Wish
-    /// shows the catalogue and prices of the request's country (`proxy_country`, default US).
-    /// Collects up to `max_results` from `page` on, billed one unit per page.
-    ///
-    /// `query`: What to search for, e.g. 'yoga mat' or 'phone case', or a wish.com/search/... link.
-    ///
-    /// Options are setters on the returned [`WishSearch`].
-    ///
-    /// Calls `POST /marketplace/wish-search`.
-    pub fn wish_search(&self, query: impl Into<String>) -> WishSearch {
-        WishSearch::new(self.clone(), query.into())
-    }
-
-    /// Scrape one Wish product.
-    ///
-    /// One Wish (wish.com) product as JSON: `id`, `name`, `url`, `price` (cheapest available
-    /// variant), `originalPrice`, `currency`, `priceUsd`, `priceRange`, `shipping`, `inStock`,
-    /// `rating`, `ratingCount`, `description`, `attributes`, `badges`, `images`, `merchant` (`id`,
-    /// `name`, `handle`, `rating`, `ratingCount`, `tier`), `shipsFrom`, `shipsTo`,
-    /// `deliveryEstimate`, `returnPolicy`, `variants` (`id`, `color`, `size`, `price`,
-    /// `originalPrice`, `priceUsd`, `shipping`, `inventory`, `available`) and `topReviews`
-    /// (`rating`, `comment`, `date`, `variant`, `upvotes`, `country`; no reviewer names). Prices
-    /// are those of the request's country (`proxy_country`, default US). One unit per call.
-    ///
-    /// `product`: A Wish product id ('5f96ad46b3f6480c7b9d7b52') or a product link
-    /// (<https://www.wish.com/product/>..., /c/...).
-    ///
-    /// Options are setters on the returned [`WishProduct`].
-    ///
-    /// Calls `POST /marketplace/wish-product`.
-    pub fn wish_product(&self, product: impl Into<String>) -> WishProduct {
-        WishProduct::new(self.clone(), product.into())
-    }
-
     /// Search TikTok Shop products by keyword or category.
     ///
     /// Lists TikTok Shop (US) products for a keyword (`q`) or a category (`category`, URL or id).
@@ -4260,16 +4219,6 @@ mod blocking_methods {
             Alibaba1688Product::new(self.clone())
         }
 
-        /// Scrape Wish product search. See [`crate::Client::wish_search`].
-        pub fn wish_search(&self, query: impl Into<String>) -> WishSearch<Client> {
-            WishSearch::new(self.clone(), query.into())
-        }
-
-        /// Scrape one Wish product. See [`crate::Client::wish_product`].
-        pub fn wish_product(&self, product: impl Into<String>) -> WishProduct<Client> {
-            WishProduct::new(self.clone(), product.into())
-        }
-
         /// Search TikTok Shop products by keyword or category. See [`crate::Client::tiktok_shop_search`].
         pub fn tiktok_shop_search(&self) -> TiktokShopSearch<Client> {
             TiktokShopSearch::new(self.clone())
@@ -6257,69 +6206,6 @@ impl<C> Alibaba1688Product<C> {
 }
 
 executable!(Alibaba1688Product -> Value);
-
-/// Request builder for [`Client::wish_search`]. Await it for the JSON.
-#[derive(Debug, Clone)]
-#[must_use = "a request does nothing until it is awaited or sent"]
-pub struct WishSearch<C = Client> {
-    client: C,
-    call: Call,
-}
-
-impl<C> WishSearch<C> {
-    pub(crate) fn new(client: C, query: String) -> Self {
-        let mut call = Call::new("/marketplace/wish-search");
-        call.query.set("query", query);
-        WishSearch { client, call }
-    }
-
-    /// 1-based results page to start from (1-300, up to 30 products per page). API default: 1.
-    pub fn page(mut self, value: impl Into<i64>) -> Self {
-        self.call.query.set("page", value.into());
-        self
-    }
-
-    /// Products to collect across pages, 1-300. Each page fetched is billed one unit. API
-    /// default: 30.
-    pub fn max_results(mut self, value: impl Into<i64>) -> Self {
-        self.call.query.set("max_results", value.into());
-        self
-    }
-
-    /// Proxy country the request is sent from (ISO-2, e.g. 'US', 'GB', 'DE'). Wish shows the
-    /// catalogue, prices and currency of that country. Default 'US' (prices in USD).
-    pub fn proxy_country(mut self, value: impl Into<String>) -> Self {
-        self.call.query.set("proxy_country", value.into());
-        self
-    }
-}
-
-executable!(WishSearch -> Value);
-
-/// Request builder for [`Client::wish_product`]. Await it for the JSON.
-#[derive(Debug, Clone)]
-#[must_use = "a request does nothing until it is awaited or sent"]
-pub struct WishProduct<C = Client> {
-    client: C,
-    call: Call,
-}
-
-impl<C> WishProduct<C> {
-    pub(crate) fn new(client: C, product: String) -> Self {
-        let mut call = Call::new("/marketplace/wish-product");
-        call.query.set("product", product);
-        WishProduct { client, call }
-    }
-
-    /// Proxy country the request is sent from (ISO-2, e.g. 'US', 'GB', 'DE'). Wish shows the
-    /// catalogue, prices and currency of that country. Default 'US' (prices in USD).
-    pub fn proxy_country(mut self, value: impl Into<String>) -> Self {
-        self.call.query.set("proxy_country", value.into());
-        self
-    }
-}
-
-executable!(WishProduct -> Value);
 
 /// Request builder for [`Client::tiktok_shop_search`]. Await it for the JSON.
 #[derive(Debug, Clone)]
